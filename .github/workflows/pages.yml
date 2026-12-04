@@ -1,0 +1,58 @@
+name: Publish Folio to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+      - name: Check site assets
+        run: |
+          node --check dist/folio.*.min.js
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          root = Path("dist")
+          class Assets(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  values = dict(attrs)
+                  if tag in ("script", "link"):
+                      ref = values.get("src") or values.get("href")
+                      if ref:
+                          assert (root / ref).is_file(), f"Missing asset: {ref}"
+
+          Assets().feed((root / "index.html").read_text())
+          for name in ("hero", "lime", "blue", "peach"):
+              assert (root / "art" / f"{name}.webp").is_file()
+          PY
+      - name: Upload static site
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: dist
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1
